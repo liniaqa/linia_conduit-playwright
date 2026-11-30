@@ -1,0 +1,120 @@
+name: E2E – Playwright
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  schedule:
+    - cron: '0 2 * * *' # nightly regression (08:00 Asia/Dhaka)
+  workflow_dispatch:
+    inputs:
+      browsers:
+        description: 'Comma-separated browsers (chromium,firefox,webkit)'
+        default: 'chromium,firefox,webkit'
+      grep:
+        description: 'Optional --grep filter, e.g. @smoke'
+        default: ''
+
+# All runs share ONE Conduit account → never let two pipelines edit it at the same time.
+concurrency:
+  group: conduit-e2e
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  checks: write
+  pages: write
+  id-token: write
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: 'true'
+      CONDUIT_EMAIL: ${{ secrets.CONDUIT_EMAIL }}
+      CONDUIT_PASSWORD: ${{ secrets.CONDUIT_PASSWORD }}
+      BROWSERS: ${{ inputs.browsers || 'chromium,firefox,webkit' }}
+      # Known-bug tests (BUGS.md) fail on purpose so the bugs show up in the reports.
+      # Uncomment to treat them as expected failures and keep the pipeline green:
+      # KNOWN_BUGS: expected
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install browsers + OS deps
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Run tests (parallel, all browsers)
+        run: npx playwright test ${{ inputs.grep && format('--grep "{0}"', inputs.grep) || '' }}
+
+      - name: Generate Allure report
+        if: ${{ !cancelled() }}
+        run: npm run report:allure
+
+      - name: Upload Playwright HTML report (traces, screenshots, videos inside)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-html-report
+          path: reports/html
+          retention-days: 14
+
+      - name: Upload Allure report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-report
+          path: reports/allure-report
+          retention-days: 14
+
+      - name: Upload raw failure artifacts (traces / screenshots / videos)
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: reports/test-results
+          retention-days: 14
+
+      - name: Publish JUnit results to the run summary
+        if: ${{ !cancelled() }}
+        uses: dorny/test-reporter@v1
+        with:
+          name: Playwright JUnit
+          path: reports/junit/results.xml
+          reporter: java-junit
+
+      - name: Prepare GitHub Pages
+        if: ${{ !cancelled() && github.ref_name == github.event.repository.default_branch }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: reports/allure-report
+
+  # Optional: browse the latest Allure report at https://<user>.github.io/<repo>/
+  # (enable Settings → Pages → Source: GitHub Actions)
+  deploy-report:
+    needs: e2e
+    if: ${{ !cancelled() && github.ref_name == github.event.repository.default_branch }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

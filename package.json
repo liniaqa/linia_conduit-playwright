@@ -1,0 +1,34 @@
+{
+  "name": "conduit-playwright-e2e",
+  "version": "1.0.0",
+  "description": "Playwright + TypeScript E2E framework (POM) for conduit.bondaracademy.com",
+  "scripts": {
+    "test": "playwright test",
+    "test:chromium": "cross-env BROWSERS=chromium playwright test",
+    "test:firefox": "cross-env BROWSERS=firefox playwright test",
+    "test:webkit": "cross-env BROWSERS=webkit playwright test",
+    "test:smoke": "playwright test --grep @smoke",
+    "test:negative": "playwright test --grep @negative",
+    "test:known-bugs": "playwright test --grep @known-bug",
+    "test:headed": "playwright test --headed --workers=1",
+    "test:ui": "playwright test --ui",
+    "test:mock": "node scripts/run-mock.mjs",
+    "typecheck": "tsc --noEmit",
+    "report:html": "playwright show-report reports/html",
+    "report:allure": "allure generate reports/allure-results --clean",
+    "report:allure:open": "allure open reports/allure-report"
+  },
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@faker-js/faker": "^10.6.0",
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^26.6.11",
+    "allure": "^3.33.0",
+    "allure-playwright": "^3.15.0",
+    "cross-env": "^10.1.0",
+    "dotenv": "^18.0.10",
+    "typescript": "^7.0.2"
+  },
+  "private": true
+}
